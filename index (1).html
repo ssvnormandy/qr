@@ -1,0 +1,433 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+<meta charset="UTF-8">
+<meta name="viewport" content="width=device-width, initial-scale=1.0">
+<title>QR ACCESS CONTROL</title>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/xlsx/0.18.5/xlsx.full.min.js"></script>
+<script src="https://cdnjs.cloudflare.com/ajax/libs/jsQR/1.4.0/jsQR.js"></script>
+<style>
+  @import url('https://fonts.googleapis.com/css2?family=Share+Tech+Mono&family=Orbitron:wght@400;700;900&display=swap');
+  :root {
+    --bg:#060a0f; --panel:#0d1520; --border:#1a2a3a; --accent:#00e5ff;
+    --dim:#1e3a4a; --text:#c8dde8; --muted:#3a5a6a;
+    --green:#00ff88; --red:#ff2244;
+    --green-glow:rgba(0,255,136,0.3); --red-glow:rgba(255,34,68,0.3);
+  }
+  *{margin:0;padding:0;box-sizing:border-box;}
+  body{background:var(--bg);color:var(--text);font-family:'Share Tech Mono',monospace;min-height:100vh;display:flex;flex-direction:column;align-items:center;overflow-x:hidden;}
+  #flash{position:fixed;inset:0;pointer-events:none;z-index:1000;opacity:0;transition:opacity 0.05s;}
+  #flash.green{background:var(--green);opacity:0.45;}
+  #flash.red{background:var(--red);opacity:0.45;}
+  header{width:100%;padding:18px 32px;display:flex;align-items:center;justify-content:space-between;border-bottom:1px solid var(--border);background:var(--panel);position:relative;}
+  header::after{content:'';position:absolute;bottom:0;left:0;right:0;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);opacity:0.5;}
+  .logo{font-family:'Orbitron',monospace;font-weight:900;font-size:1.1rem;letter-spacing:4px;color:var(--accent);text-shadow:0 0 20px var(--accent);}
+  .logo span{color:var(--text);opacity:0.5;}
+  .status-bar{font-size:0.7rem;letter-spacing:2px;color:var(--muted);display:flex;gap:24px;}
+  .dot{display:inline-block;width:7px;height:7px;border-radius:50%;margin-right:6px;background:var(--muted);}
+  .dot.live{background:var(--green);box-shadow:0 0 8px var(--green);animation:pulse 1.5s infinite;}
+  @keyframes pulse{0%,100%{opacity:1}50%{opacity:0.4}}
+  main{width:100%;max-width:1100px;padding:32px 24px;display:grid;grid-template-columns:1fr 1fr;gap:24px;}
+  @media(max-width:700px){main{grid-template-columns:1fr;}}
+  .panel{background:var(--panel);border:1px solid var(--border);border-radius:4px;padding:24px;position:relative;overflow:hidden;}
+  .panel::before{content:'';position:absolute;top:0;left:0;right:0;height:2px;background:linear-gradient(90deg,var(--accent),transparent);opacity:0.4;}
+  .panel-title{font-family:'Orbitron',monospace;font-size:0.65rem;letter-spacing:3px;color:var(--muted);margin-bottom:20px;text-transform:uppercase;}
+  #drop-zone{border:2px dashed var(--border);border-radius:4px;padding:36px 20px;text-align:center;cursor:pointer;transition:all 0.2s;}
+  #drop-zone:hover,#drop-zone.drag{border-color:var(--accent);background:rgba(0,229,255,0.04);}
+  #drop-zone .icon{font-size:2.4rem;margin-bottom:12px;display:block;}
+  #drop-zone p{color:var(--muted);font-size:0.8rem;line-height:1.8;}
+  #drop-zone strong{color:var(--accent);}
+  #file-input{display:none;}
+  #sheet-info{display:none;margin-top:16px;}
+  .sheet-stats{display:flex;gap:12px;margin-bottom:16px;}
+  .stat-box{flex:1;background:var(--dim);border:1px solid var(--border);padding:10px 14px;border-radius:3px;text-align:center;}
+  .stat-box .val{font-family:'Orbitron',monospace;font-size:1.4rem;color:var(--accent);font-weight:700;}
+  .stat-box .lbl{font-size:0.65rem;color:var(--muted);letter-spacing:1px;margin-top:2px;}
+  .entry-list{max-height:220px;overflow-y:auto;border:1px solid var(--border);border-radius:3px;}
+  .entry-list::-webkit-scrollbar{width:4px;}
+  .entry-list::-webkit-scrollbar-thumb{background:var(--dim);}
+  .entry-row{display:flex;align-items:center;gap:10px;padding:8px 12px;border-bottom:1px solid var(--border);font-size:0.78rem;}
+  .entry-row:last-child{border-bottom:none;}
+  .entry-row .qr-val{color:var(--accent);flex:1;font-size:0.72rem;overflow:hidden;text-overflow:ellipsis;white-space:nowrap;}
+  .entry-row .name-val{color:var(--text);flex:1.4;}
+  .col-headers{display:flex;gap:10px;padding:6px 12px;font-size:0.62rem;letter-spacing:2px;color:var(--muted);border-bottom:1px solid var(--border);background:rgba(0,0,0,0.2);}
+  .col-headers span:first-child{flex:1;} .col-headers span:last-child{flex:1.4;}
+  .btn-download{margin-top:12px;width:100%;padding:10px;background:transparent;border:1px solid var(--accent);color:var(--accent);font-family:'Share Tech Mono',monospace;font-size:0.78rem;letter-spacing:2px;cursor:pointer;border-radius:3px;transition:all 0.2s;}
+  .btn-download:hover{background:rgba(0,229,255,0.08);}
+  .col-selector{margin-bottom:14px;}
+  .col-selector label{font-size:0.7rem;letter-spacing:1px;color:var(--muted);display:block;margin-bottom:6px;}
+  .col-selector select{background:var(--dim);border:1px solid var(--border);color:var(--text);font-family:'Share Tech Mono',monospace;font-size:0.78rem;padding:7px 10px;border-radius:3px;width:100%;}
+  .camera-wrap{position:relative;width:100%;aspect-ratio:1;background:#000;border-radius:3px;overflow:hidden;border:1px solid var(--border);}
+  #video{width:100%;height:100%;object-fit:cover;display:block;}
+  #canvas{display:none;}
+  .scan-frame{position:absolute;inset:0;display:flex;align-items:center;justify-content:center;pointer-events:none;}
+  .corner{position:absolute;width:50px;height:50px;border-color:var(--accent);border-style:solid;opacity:0.7;}
+  .corner.tl{top:20%;left:15%;border-width:3px 0 0 3px;} .corner.tr{top:20%;right:15%;border-width:3px 3px 0 0;}
+  .corner.bl{bottom:20%;left:15%;border-width:0 0 3px 3px;} .corner.br{bottom:20%;right:15%;border-width:0 3px 3px 0;}
+  .scan-line{position:absolute;left:15%;right:15%;height:2px;background:linear-gradient(90deg,transparent,var(--accent),transparent);box-shadow:0 0 10px var(--accent);animation:scan 2.5s ease-in-out infinite;top:20%;}
+  @keyframes scan{0%{top:20%;opacity:1}90%{top:80%;opacity:1}100%{top:20%;opacity:0}}
+  #cam-placeholder{position:absolute;inset:0;display:flex;flex-direction:column;align-items:center;justify-content:center;gap:12px;color:var(--muted);}
+  #cam-placeholder .ico{font-size:3rem;}
+  #cam-placeholder p{font-size:0.75rem;letter-spacing:1px;}
+  .btn-cam{margin-top:12px;width:100%;padding:13px;background:var(--accent);border:none;color:#060a0f;font-family:'Orbitron',monospace;font-size:0.75rem;font-weight:700;letter-spacing:3px;cursor:pointer;border-radius:3px;transition:all 0.2s;}
+  .btn-cam:hover{filter:brightness(1.15);}
+  #debug-box{margin-top:12px;background:#000;border:1px solid var(--border);border-radius:3px;padding:10px 14px;font-size:0.72rem;}
+  #debug-box .dlabel{color:var(--muted);letter-spacing:2px;font-size:0.62rem;margin-bottom:6px;}
+  #raw-read{color:var(--accent);word-break:break-all;min-height:18px;}
+  #debug-fps{color:var(--muted);font-size:0.62rem;margin-top:4px;}
+  #result-panel{grid-column:1/-1;text-align:center;padding:32px;min-height:130px;display:flex;flex-direction:column;align-items:center;justify-content:center;transition:all 0.4s;}
+  #result-panel.approved{border-color:var(--green);box-shadow:0 0 40px var(--green-glow),inset 0 0 40px rgba(0,255,136,0.05);}
+  #result-panel.denied{border-color:var(--red);box-shadow:0 0 40px var(--red-glow),inset 0 0 40px rgba(255,34,68,0.05);}
+  .result-status{font-family:'Orbitron',monospace;font-size:2rem;font-weight:900;letter-spacing:6px;margin-bottom:8px;}
+  .result-status.green{color:var(--green);text-shadow:0 0 30px var(--green);}
+  .result-status.red{color:var(--red);text-shadow:0 0 30px var(--red);}
+  .result-name{font-size:1.1rem;color:var(--text);letter-spacing:2px;margin-bottom:6px;}
+  .result-sub{font-size:0.7rem;color:var(--muted);letter-spacing:2px;}
+  .result-idle{color:var(--muted);font-size:0.8rem;letter-spacing:3px;}
+  #log-panel{grid-column:1/-1;}
+  .log-list{max-height:160px;overflow-y:auto;}
+  .log-list::-webkit-scrollbar{width:4px;}
+  .log-list::-webkit-scrollbar-thumb{background:var(--dim);}
+  .log-entry{display:flex;gap:12px;align-items:center;padding:7px 10px;border-bottom:1px solid var(--border);font-size:0.72rem;animation:fadeIn 0.3s ease;}
+  @keyframes fadeIn{from{opacity:0;transform:translateX(-10px)}to{opacity:1}}
+  .log-entry .ts{color:var(--muted);min-width:68px;}
+  .log-entry .log-name{color:var(--text);flex:1;}
+  .log-entry .log-status{font-size:0.65rem;padding:2px 8px;border-radius:2px;letter-spacing:1px;}
+  .log-entry .log-status.ok{color:var(--green);border:1px solid var(--green);}
+  .log-entry .log-status.err{color:var(--red);border:1px solid var(--red);}
+  .log-empty{color:var(--muted);font-size:0.75rem;padding:20px;text-align:center;letter-spacing:2px;}
+</style>
+</head>
+<body>
+<div id="flash"></div>
+<header>
+  <div class="logo">QR<span>//</span>ACCESS</div>
+  <div class="status-bar">
+    <span><span class="dot" id="cam-dot"></span>CAMERA</span>
+    <span><span class="dot" id="sheet-dot"></span>SHEET</span>
+    <span id="clock"></span>
+  </div>
+</header>
+<main>
+  <div class="panel">
+    <div class="panel-title">▸ DATA SOURCE</div>
+    <div id="drop-zone" onclick="document.getElementById('file-input').click()">
+      <span class="icon">📊</span>
+      <p>Drop your <strong>Excel file</strong> here<br>or click to browse<br><br>
+        <span style="font-size:0.65rem;opacity:0.6">Supports .xlsx · .xls · .csv</span></p>
+    </div>
+    <input type="file" id="file-input" accept=".xlsx,.xls,.csv">
+    <div id="sheet-info">
+      <div class="col-selector">
+        <label>QR CODE COLUMN</label>
+        <select id="qr-col"></select>
+      </div>
+      <div class="col-selector">
+        <label>NAME COLUMN</label>
+        <select id="name-col"></select>
+      </div>
+      <div class="sheet-stats">
+        <div class="stat-box"><div class="val" id="stat-total">0</div><div class="lbl">TOTAL</div></div>
+        <div class="stat-box"><div class="val" id="stat-scanned">0</div><div class="lbl">APPROVED</div></div>
+        <div class="stat-box"><div class="val" id="stat-remain">0</div><div class="lbl">REMAINING</div></div>
+      </div>
+      <div class="col-headers"><span>QR VALUE</span><span>NAME</span></div>
+      <div class="entry-list" id="entry-list"></div>
+      <button class="btn-download" onclick="downloadSheet()">⬇ DOWNLOAD UPDATED SHEET</button>
+    </div>
+  </div>
+
+  <div class="panel">
+    <div class="panel-title">▸ SCANNER</div>
+    <div class="camera-wrap">
+      <div id="cam-placeholder"><div class="ico">📷</div><p>CAMERA OFFLINE</p></div>
+      <video id="video" autoplay playsinline></video>
+      <canvas id="canvas"></canvas>
+      <div class="scan-frame" id="scan-frame" style="display:none">
+        <div class="corner tl"></div><div class="corner tr"></div>
+        <div class="corner bl"></div><div class="corner br"></div>
+        <div class="scan-line"></div>
+      </div>
+    </div>
+    <button class="btn-cam" id="btn-cam" onclick="toggleCamera()">START SCANNER</button>
+    <div id="debug-box">
+      <div class="dlabel">LIVE CAMERA READ</div>
+      <div id="raw-read">— waiting for QR —</div>
+      <div id="debug-fps"></div>
+    </div>
+  </div>
+
+  <div class="panel" id="result-panel">
+    <div class="result-idle" id="result-idle">◈ AWAITING SCAN</div>
+    <div id="result-content" style="display:none;text-align:center;">
+      <div class="result-status" id="result-status"></div>
+      <div class="result-name" id="result-name"></div>
+      <div class="result-sub" id="result-sub"></div>
+    </div>
+  </div>
+
+  <div class="panel" id="log-panel">
+    <div class="panel-title">▸ SCAN LOG</div>
+    <div class="log-list" id="log-list"><div class="log-empty">NO SCANS YET</div></div>
+  </div>
+</main>
+
+<script>
+let sheetData=[], workbook=null, sheetName=null, approvedCount=0;
+let videoStream=null, scanning=false, lastScan='', lastScanTime=0;
+const COOLDOWN=2500;
+let frameCount=0, fpsTimer=Date.now();
+
+function tick(){ document.getElementById('clock').textContent=new Date().toTimeString().slice(0,8); }
+tick(); setInterval(tick,1000);
+
+const dz=document.getElementById('drop-zone');
+dz.addEventListener('dragover',e=>{e.preventDefault();dz.classList.add('drag');});
+dz.addEventListener('dragleave',()=>dz.classList.remove('drag'));
+dz.addEventListener('drop',e=>{e.preventDefault();dz.classList.remove('drag');if(e.dataTransfer.files[0])loadFile(e.dataTransfer.files[0]);});
+document.getElementById('file-input').addEventListener('change',e=>{if(e.target.files[0])loadFile(e.target.files[0]);});
+
+function loadFile(file){
+  const r=new FileReader();
+  r.onload=ev=>{
+    workbook=XLSX.read(new Uint8Array(ev.target.result),{type:'array'});
+    sheetName=workbook.SheetNames[0];
+    parseSheet();
+  };
+  r.readAsArrayBuffer(file);
+}
+
+function parseSheet(){
+  const rows=XLSX.utils.sheet_to_json(workbook.Sheets[sheetName],{header:1,defval:''});
+  if(!rows.length)return;
+  const headers=rows[0];
+  const qs=document.getElementById('qr-col'), ns=document.getElementById('name-col');
+  qs.innerHTML=''; ns.innerHTML='';
+  headers.forEach((h,i)=>{
+    qs.appendChild(new Option(h||`Col ${i+1}`,i));
+    ns.appendChild(new Option(h||`Col ${i+1}`,i));
+  });
+  qs.value=0; ns.value=Math.min(1,headers.length-1);
+  qs.onchange=ns.onchange=buildData;
+  buildData();
+  document.getElementById('sheet-info').style.display='block';
+  document.getElementById('sheet-dot').classList.add('live');
+  approvedCount=0;
+}
+
+function buildData(){
+  const rows=XLSX.utils.sheet_to_json(workbook.Sheets[sheetName],{header:1,defval:''});
+  const qc=parseInt(document.getElementById('qr-col').value);
+  const nc=parseInt(document.getElementById('name-col').value);
+  sheetData=[];
+  for(let i=1;i<rows.length;i++){
+    const q=String(rows[i][qc]||'').trim();
+    const n=String(rows[i][nc]||'').trim();
+    if(q)sheetData.push({qr:q,name:n,rowIndex:i});
+  }
+  renderList(); updateStats();
+}
+
+function renderList(){
+  const el=document.getElementById('entry-list');
+  el.innerHTML='';
+  if(!sheetData.length){el.innerHTML='<div style="padding:14px;color:var(--muted);font-size:0.75rem;text-align:center">NO DATA</div>';return;}
+  sheetData.forEach(item=>{
+    const r=document.createElement('div');
+    r.className='entry-row';
+    r.innerHTML=`<span class="qr-val">${item.qr}</span><span class="name-val">${item.name||'—'}</span>`;
+    el.appendChild(r);
+  });
+}
+
+function updateStats(){
+  document.getElementById('stat-total').textContent=sheetData.length+approvedCount;
+  document.getElementById('stat-scanned').textContent=approvedCount;
+  document.getElementById('stat-remain').textContent=sheetData.length;
+}
+
+async function toggleCamera(){ videoStream?stopCamera():await startCamera(); }
+
+let barcodeDetector=null;
+
+async function startCamera(){
+  try{
+    // Try native BarcodeDetector first
+    if('BarcodeDetector' in window){
+      try{
+        barcodeDetector=new BarcodeDetector({formats:['qr_code']});
+        document.getElementById('debug-fps').textContent='Using native BarcodeDetector';
+      }catch(e){ barcodeDetector=null; }
+    }
+
+    videoStream=await navigator.mediaDevices.getUserMedia({video:{facingMode:'environment',width:{ideal:1280},height:{ideal:720}}});
+    const v=document.getElementById('video');
+    v.srcObject=videoStream;
+    await v.play();
+    document.getElementById('cam-placeholder').style.display='none';
+    document.getElementById('scan-frame').style.display='flex';
+    document.getElementById('btn-cam').textContent='STOP SCANNER';
+    document.getElementById('cam-dot').classList.add('live');
+    scanning=true;
+    requestAnimationFrame(scanFrame);
+  }catch(e){ alert('Camera error: '+e.message); }
+}
+
+function stopCamera(){
+  scanning=false;
+  if(videoStream){videoStream.getTracks().forEach(t=>t.stop());videoStream=null;}
+  document.getElementById('video').srcObject=null;
+  document.getElementById('cam-placeholder').style.display='flex';
+  document.getElementById('scan-frame').style.display='none';
+  document.getElementById('btn-cam').textContent='START SCANNER';
+  document.getElementById('cam-dot').classList.remove('live');
+  document.getElementById('raw-read').textContent='— camera off —';
+}
+
+async function scanFrame(){
+  if(!scanning)return;
+  const video=document.getElementById('video');
+  const canvas=document.getElementById('canvas');
+
+  frameCount++;
+  const now=Date.now();
+  if(now-fpsTimer>=1000){
+    const method=barcodeDetector?'BarcodeDetector':'jsQR';
+    document.getElementById('debug-fps').textContent=`${frameCount} fps · ${method}`;
+    frameCount=0; fpsTimer=now;
+  }
+
+  if(video.readyState===video.HAVE_ENOUGH_DATA && video.videoWidth>0){
+
+    // --- Native BarcodeDetector path ---
+    if(barcodeDetector){
+      try{
+        const barcodes=await barcodeDetector.detect(video);
+        if(barcodes.length>0){
+          const val=barcodes[0].rawValue;
+          document.getElementById('raw-read').textContent='✓ '+val;
+          const t=Date.now();
+          if(val!==lastScan||(t-lastScanTime)>COOLDOWN){
+            lastScan=val; lastScanTime=t;
+            processCode(val);
+          }
+        } else {
+          document.getElementById('raw-read').textContent='— scanning… —';
+        }
+      }catch(e){ barcodeDetector=null; } // fallback to jsQR on error
+      if(scanning) requestAnimationFrame(scanFrame);
+      return;
+    }
+
+    // --- jsQR fallback path ---
+    canvas.width=video.videoWidth;
+    canvas.height=video.videoHeight;
+    const ctx=canvas.getContext('2d');
+
+    ctx.filter='none';
+    ctx.drawImage(video,0,0);
+    let img=ctx.getImageData(0,0,canvas.width,canvas.height);
+    let code=jsQR(img.data,img.width,img.height,{inversionAttempts:'attemptBoth'});
+
+    if(!code){
+      ctx.filter='contrast(1.5) brightness(1.2)';
+      ctx.drawImage(video,0,0);
+      ctx.filter='none';
+      img=ctx.getImageData(0,0,canvas.width,canvas.height);
+      code=jsQR(img.data,img.width,img.height,{inversionAttempts:'attemptBoth'});
+    }
+
+    if(code&&code.data){
+      document.getElementById('raw-read').textContent='✓ '+code.data;
+      const t=Date.now();
+      if(code.data!==lastScan||(t-lastScanTime)>COOLDOWN){
+        lastScan=code.data; lastScanTime=t;
+        processCode(code.data);
+      }
+    } else {
+      document.getElementById('raw-read').textContent='— scanning… —';
+    }
+  }
+  if(scanning) requestAnimationFrame(scanFrame);
+}
+
+function processCode(raw){
+  if(!workbook){showResult(false,'NO SHEET LOADED',raw,'Load an Excel file first');return;}
+  const trimmed=raw.trim();
+  const idx=sheetData.findIndex(item=>item.qr.toLowerCase()===trimmed.toLowerCase());
+  if(idx!==-1){
+    const item=sheetData[idx];
+    sheetData.splice(idx,1);
+    approvedCount++;
+    deleteRow(item.rowIndex);
+    updateStats(); renderList();
+    showResult(true,item.name||trimmed,trimmed,'ENTRY REMOVED FROM SHEET');
+    addLog(item.name||trimmed,true);
+    flash('green');
+  } else {
+    showResult(false,'ACCESS DENIED',trimmed,'QR NOT FOUND IN SHEET');
+    addLog(trimmed,false);
+    flash('red');
+  }
+}
+
+function deleteRow(rowIndex){
+  if(!workbook)return;
+  const rows=XLSX.utils.sheet_to_json(workbook.Sheets[sheetName],{header:1,defval:''});
+  rows.splice(rowIndex,1);
+  workbook.Sheets[sheetName]=XLSX.utils.aoa_to_sheet(rows);
+  sheetData.forEach(item=>{if(item.rowIndex>rowIndex)item.rowIndex--;});
+}
+
+function flash(color){
+  const el=document.getElementById('flash');
+  el.className=color;
+  setTimeout(()=>{el.className='';},500);
+}
+
+let resultTimer;
+function showResult(approved,name,raw,sub){
+  const panel=document.getElementById('result-panel');
+  document.getElementById('result-idle').style.display='none';
+  document.getElementById('result-content').style.display='block';
+  if(approved){
+    panel.className='panel approved';
+    document.getElementById('result-status').className='result-status green';
+    document.getElementById('result-status').textContent='✓ APPROVED';
+  } else {
+    panel.className='panel denied';
+    document.getElementById('result-status').className='result-status red';
+    document.getElementById('result-status').textContent='✕ DENIED';
+  }
+  document.getElementById('result-name').textContent=name;
+  document.getElementById('result-sub').textContent=sub;
+  clearTimeout(resultTimer);
+  resultTimer=setTimeout(()=>{
+    panel.className='panel';
+    document.getElementById('result-content').style.display='none';
+    document.getElementById('result-idle').style.display='block';
+  },4000);
+}
+
+function addLog(name,approved){
+  const list=document.getElementById('log-list');
+  const empty=list.querySelector('.log-empty');
+  if(empty)empty.remove();
+  const ts=new Date().toTimeString().slice(0,8);
+  const el=document.createElement('div');
+  el.className='log-entry';
+  el.innerHTML=`<span class="ts">${ts}</span><span class="log-name">${name}</span><span class="log-status ${approved?'ok':'err'}">${approved?'APPROVED':'DENIED'}</span>`;
+  list.insertBefore(el,list.firstChild);
+}
+
+function downloadSheet(){
+  if(!workbook){alert('No sheet loaded.');return;}
+  const out=XLSX.write(workbook,{bookType:'xlsx',type:'array'});
+  const a=document.createElement('a');
+  a.href=URL.createObjectURL(new Blob([out],{type:'application/octet-stream'}));
+  a.download='updated_sheet.xlsx';
+  a.click();
+}
+</script>
+</body>
+</html>
